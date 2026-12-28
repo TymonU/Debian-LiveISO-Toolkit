@@ -2,6 +2,8 @@
 # makelive - build a bootable live ISO (with optional Calamares installer) from the
 # running Debian 13 system. Run as root: sudo ./makelive
 
+# BE SURE THERE IS AN EMPTY LINE AT THE END OF THE SCRIPT
+
 # Ensure all these dependcies are installed
 # apt-get update
 # apt-get install -y rsync squashfs-tools xorriso isolinux syslinux-common \
