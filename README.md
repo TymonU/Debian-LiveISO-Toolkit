@@ -2,10 +2,13 @@
 Fully updated for Debian 13 "trixie"
 
 1) Ensure all these dependcies are installed and your user has sudo
- 
- 'sudo apt update'
 
- 'sudo apt install -y rsync squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin grub-common mtools dosfstools live-boot live-config live-config-systemd initramfs-tools sudo user-setup'
+ '''
+     sudo apt update
+ '''
+'''
+sudo apt install -y rsync squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin grub-common mtools dosfstools live-boot live-config live-config-systemd initramfs-tools sudo user-setup
+'''
 
 2) Download the makelive bash script and make it executable
  'chmod +x makelive'
