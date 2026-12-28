@@ -13,7 +13,7 @@ Fully updated for Debian 13 "trixie"
 3) Change the settings at the top of the script according to your liking and/or needs
 
 4) Run the script
- sudo ./makelive
+ 'sudo ./makelive'
 
 The ISO can be put on a usbstick easily with Belena Etcher. It will show up in your users home folder.
 
