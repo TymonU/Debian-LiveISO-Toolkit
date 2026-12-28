@@ -9,7 +9,6 @@ Fully updated for Debian 13 "trixie"
 
 2) Change the variables to your liking or needs in the script in this section:
 
-# ---------- Settings ----------
 HOSTNAME_LIVE=debian-live
 USERNAME_LIVE=debian-user     # lowercase only
 PASSWORD_LIVE=password        # password for the live user
@@ -18,7 +17,6 @@ LABEL=DEBLIVE
 DISPLAY_MANAGER=lightdm       # lightdm | gdm3 | sddm  (must be installed on this system)
 SESSION=xfce                  # session name without .desktop (xfce, plasma, gnome, ...)
 INSTALL_CALAMARES=yes         # yes/no: add the GUI installer to the live ISO only
-# ------------------------------
 
 The ISO can be put on a usbstick easily with Belena Etcher.
 
