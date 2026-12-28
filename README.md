@@ -17,4 +17,6 @@ Fully updated for Debian 13 "trixie"
 
 The ISO can be put on a usbstick easily with Belena Etcher. It will show up in your users home folder.
 
+If you would like to preserve your users settings for the live user and new users, just copy your hidden configuration folders to /etc/skel
+
 Enjoy!
