@@ -1,37 +1,31 @@
 # Debian-LiveISO-Toolkit
-Currently a small script to make a live ISO from debian based installs. This is NOT a fork of other liveISO creators. Remastersys was the best of the lot of them and it is no longer working. The forks are no longer supported. Systembak is broken. I have never been able to get Linux-Live to work.
+Fully updated for Debian 13 "trixie"
 
-Currently is a full backup of the current install. Options for making it more distributable will be available as this is worked on.
+1) Ensure all these dependcies are installed
+ 
+'''
+apt-get update
+'''
+ 
+'''
+apt-get install -y rsync squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin grub-common mtools dosfstools live-boot live-config live-config-systemd initramfs-tools sudo user-setup
+'''
 
-Be sure to install all the depends. 
+2) Change the variables to your liking or needs in the script in this section:
 
-Depends: Install command
+'''
+# ---------- Settings ----------
+HOSTNAME_LIVE=debian-live
+USERNAME_LIVE=debian-user     # lowercase only
+PASSWORD_LIVE=password        # password for the live user
+ISONAME=debian-live
+LABEL=DEBLIVE
+DISPLAY_MANAGER=lightdm       # lightdm | gdm3 | sddm  (must be installed on this system)
+SESSION=xfce                  # session name without .desktop (xfce, plasma, gnome, ...)
+INSTALL_CALAMARES=yes         # yes/no: add the GUI installer to the live ISO only
+# ------------------------------
+'''
 
-apt install rsync live-boot systemd-sysv debootstrap squashfs-tools xorriso isolinux syslinux-efi grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin mtools dosfstools resolvconf gparted
-
-Be sure the installed kernel supports aufs
-
-Inside the makelive script there are four variables. Change their values to your preference using a text editor.
-
-Make the script executable, log in terminal as super user and execute. It will take time.
-
-chmod +x makelive
-
-su password
-
-./makelive
-
-Give it time and the ISO will be in a /home folder of the USERNAME defined in the makelive script file. debian-user by default.
-The ISO created will work on a USB. Balena Etcher or Unetbootin work fine.
-
-Upcoming features (as I get to adding them):
-- Optional creation of a live user that has sudo privilages and no password
-- Optional enabling of Plymouth Splash Boot Screen
-- Option to enable persistance
-- Installer to install live running OS created by script
-- Option for automatic user settings backup to skel to use on all new users
-- Optional GUI to make it all point and click
-- Deb package and icon to make it installable and runable as command or from menu
-
+The ISO can be put on a usbstick easily with Belena Etcher.
 
 Enjoy!
