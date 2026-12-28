@@ -3,11 +3,9 @@ Fully updated for Debian 13 "trixie"
 
 1) Ensure all these dependcies are installed
  
-'''
+'''Comamnds
 apt-get update
-'''
- 
-'''
+
 apt-get install -y rsync squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin grub-common mtools dosfstools live-boot live-config live-config-systemd initramfs-tools sudo user-setup
 '''
 
