@@ -1,42 +1,309 @@
 #!/bin/bash
-# Will create live iso from currently installed Debian system
-#
-# Make sure these are installed before starting this script
-# Depends: rsync live-boot systemd-sysv debootstrap squashfs-tools xorriso isolinux syslinux-efi grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin mtools dosfstools resolvconf 
-# 
-# Run script as root or under su in terminal
-# Variables for computer name, iso name and volume label
-# USERNAME must be all lowercase
-HOSTNAME=debian-live
-USERNAME=debian-user
+# makelive - build a bootable live ISO (with optional Calamares installer) from the
+# running Debian 13 system. Run as root: sudo ./makelive
+
+# Ensure all these dependcies are installed
+# apt-get update
+# apt-get install -y rsync squashfs-tools xorriso isolinux syslinux-common \
+#    grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin grub-common mtools dosfstools \
+#    live-boot live-config live-config-systemd initramfs-tools sudo user-setup
+
+set -euo pipefail
+
+# ---------- Settings ----------
+HOSTNAME_LIVE=debian-live
+USERNAME_LIVE=debian-user     # lowercase only
+PASSWORD_LIVE=password        # password for the live user
 ISONAME=debian-live
 LABEL=DEBLIVE
-mkdir -p $HOME/LIVE_BOOT $HOME/LIVE_BOOT/chroot &&
-rsync -aAXv --exclude={/dev/*,/proc/*,/sys/*,/tmp/*,/run/*,/mnt/*,/media/*,/lost+found,$HOME/LIVE_BOOT/*} /* $HOME/LIVE_BOOT/chroot &&
-#printf "" > $HOME/LIVE_BOOT/chroot/etc/fstab && printf "" > $HOME/LIVE_BOOT/chroot/etc/resolv.conf &&
-echo "$HOSTNAME" > $HOME/LIVE_BOOT/chroot/etc/hostname &&
-mkdir -p $HOME/LIVE_BOOT/{staging/{EFI/BOOT,boot/grub/x86_64-efi,isolinux,live},tmp} &&
-# Add options for enabling plymouth splash screen on load
-mksquashfs $HOME/LIVE_BOOT/chroot $HOME/LIVE_BOOT/staging/live/filesystem.squashfs -e boot &&
-cp $HOME/LIVE_BOOT/chroot/boot/vmlinuz-* $HOME/LIVE_BOOT/staging/live/vmlinuz && cp $HOME/LIVE_BOOT/chroot/boot/initrd.img-* $HOME/LIVE_BOOT/staging/live/initrd &&
-touch $HOME/LIVE_BOOT/staging/isolinux/isolinux.cfg  &&
-printf "UI vesamenu.c32\n\nMENU TITLE Boot Menu\nDEFAULT linux\nTIMEOUT 600\nMENU RESOLUTION 640 480\nMENU COLOR border       30;44   #40ffffff #a0000000 std\nMENU COLOR title        1;36;44 #9033ccff #a0000000 std\nMENU COLOR sel          7;37;40 #e0ffffff #20ffffff all\nMENU COLOR unsel        37;44   #50ffffff #a0000000 std\nMENU COLOR help         37;40   #c0ffffff #a0000000 std\nMENU COLOR timeout_msg  37;40   #80ffffff #00000000 std\nMENU COLOR timeout      1;37;40 #c0ffffff #00000000 std\nMENU COLOR msg07        37;40   #90ffffff #a0000000 std\nMENU COLOR tabmsg       31;40   #30ffffff #00000000 std\n\nLABEL linux\n   MENU LABEL Debian Live [BIOS/ISOLINUX]\n   MENU DEFAULT\n   KERNEL /live/vmlinuz\n   APPEND initrd=/live/initrd boot=live\n\n   LABEL linux\n   MENU LABEL Debian Live [BIOS/ISOLINUX] (nomodeset)\n   MENU DEFAULT\n   KERNEL /live/vmlinuz\n   APPEND initrd=/live/initrd boot=live nomodeset\nEOF" > $HOME/LIVE_BOOT/staging/isolinux/isolinux.cfg &&
-touch $HOME/LIVE_BOOT/staging/boot/grub/grub.cfg &&
-printf "insmod part_gpt\ninsmod part_msdos\ninsmod fat\ninsmod iso9660\n\ninsmod all_video\ninsmod font\n\nset default=\"0\"\nset timeout=30\n\n# If X has issues finding screens, experiment with/without nomodeset.\n\nmenuentry \"Debian Live [EFI/GRUB]\" {\n    search --no-floppy --set=root --label $LABEL\n    linux (\$root)/live/vmlinuz boot=live\n    initrd (\$root)/live/initrd\n}\n\nmenuentry \"Debian Live [EFI/GRUB] (nomodeset)\" {\n    search --no-floppy --set=root --label $LABEL\n    linux (\$root)/live/vmlinuz boot=live nomodeset\n    initrd (\$root)/live/initrd\n}\nEOF" > $HOME/LIVE_BOOT/staging/boot/grub/grub.cfg &&
-cp $HOME/LIVE_BOOT/staging/boot/grub/grub.cfg $HOME/LIVE_BOOT/staging/EFI/BOOT/ &&
-touch $HOME/LIVE_BOOT/tmp/grub-embed.cfg &&
-printf "if ! [ -d \"\$cmdpath\" ]; then\n    # On some firmware, GRUB has a wrong cmdpath when booted from an optical disc.\n    # https://gitlab.archlinux.org/archlinux/archiso/-/issues/183\n    if regexp --set=1:isodevice '^(\([^)]+\))\/?[Ee][Ff][Ii]\/[Bb][Oo][Oo][Tt]\/?$' \"\$cmdpath\"; then\n        cmdpath=\"\${isodevice}/EFI/BOOT\"\n    fi\nfi\nconfigfile \"\${cmdpath}/grub.cfg\"\nEOF" > $HOME/LIVE_BOOT/tmp/grub-embed.cfg &&
-cp /usr/lib/ISOLINUX/isolinux.bin "${HOME}/LIVE_BOOT/staging/isolinux/" && cp /usr/lib/syslinux/modules/bios/* "${HOME}/LIVE_BOOT/staging/isolinux/" &&
-cp -r /usr/lib/grub/x86_64-efi/* "${HOME}/LIVE_BOOT/staging/boot/grub/x86_64-efi/" &&
-grub-mkstandalone -O i386-efi --modules="part_gpt part_msdos fat iso9660" --locales="" --themes="" --fonts="" --output="$HOME/LIVE_BOOT/staging/EFI/BOOT/BOOTIA32.EFI" "boot/grub/grub.cfg=$HOME/LIVE_BOOT/tmp/grub-embed.cfg" &&
-grub-mkstandalone -O x86_64-efi --modules="part_gpt part_msdos fat iso9660" --locales="" --themes="" --fonts="" --output="$HOME/LIVE_BOOT/staging/EFI/BOOT/BOOTx64.EFI" "boot/grub/grub.cfg=$HOME/LIVE_BOOT/tmp/grub-embed.cfg" &&
-(cd $HOME/LIVE_BOOT/staging && dd if=/dev/zero of=efiboot.img bs=1M count=20 && sudo mkfs.vfat efiboot.img && mmd -i efiboot.img ::/EFI ::/EFI/BOOT && mcopy -vi efiboot.img $HOME/LIVE_BOOT/staging/EFI/BOOT/BOOTIA32.EFI $HOME/LIVE_BOOT/staging/EFI/BOOT/BOOTx64.EFI $HOME/LIVE_BOOT/staging/boot/grub/grub.cfg ::/EFI/BOOT/) &&
-# CHROOT bits go here for making live user aka SUDO user with no password 
-# Need check for Display Manager being used for autologin 
-# Make this an option for making the iso more distributable
-xorriso -as mkisofs -iso-level 3 -o "${HOME}/LIVE_BOOT/$ISONAME.iso" -full-iso9660-filenames -volid "$LABEL" --mbr-force-bootable -partition_offset 16 -joliet -joliet-long -rational-rock -isohybrid-mbr /usr/lib/ISOLINUX/isohdpfx.bin -eltorito-boot isolinux/isolinux.bin -no-emul-boot -boot-load-size 4 -boot-info-table --eltorito-catalog isolinux/isolinux.cat -eltorito-alt-boot -e --interval:appended_partition_2:all:: -no-emul-boot -isohybrid-gpt-basdat -append_partition 2 C12A7328-F81F-11D2-BA4B-00A0C93EC93B ${HOME}/LIVE_BOOT/staging/efiboot.img "${HOME}/LIVE_BOOT/staging"
-mkdir /home/$USERNAME
-cp $HOME/LIVE_BOOT/$ISONAME.iso /home/$USERNAME/$ISONAME.iso
-chmod 755 /home/$USERNAME/$ISONAME.iso
-rm -r $HOME/LIVE_BOOT/
-echo "$ISONAME.iso is located in /home/$USERNAME. Enjoy!"
+DISPLAY_MANAGER=lightdm       # lightdm | gdm3 | sddm  (must be installed on this system)
+SESSION=xfce                  # session name without .desktop (xfce, plasma, gnome, ...)
+INSTALL_CALAMARES=yes         # yes/no: add the GUI installer to the live ISO only
+# ------------------------------
+
+[ "$(id -u)" -eq 0 ] || { echo "Run as root"; exit 1; }
+
+case "$DISPLAY_MANAGER" in
+  lightdm|gdm3|sddm|kdm) ;;
+  *) echo "DISPLAY_MANAGER must be lightdm, gdm3, sddm or kdm"; exit 1 ;;
+esac
+if [ ! -f "/usr/share/xsessions/$SESSION.desktop" ] && [ ! -f "/usr/share/wayland-sessions/$SESSION.desktop" ]; then
+  echo "WARNING: no $SESSION.desktop found in xsessions or wayland-sessions"
+fi
+
+REAL_USER=${SUDO_USER:-root}
+USER_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
+WORK="$USER_HOME/LIVE_BOOT"
+OUTDIR="$USER_HOME"
+
+rm -rf "$WORK"
+mkdir -p "$WORK"/{chroot,tmp} \
+         "$WORK"/staging/{EFI/BOOT,boot/grub/x86_64-efi,isolinux,live}
+
+echo ">> Copying system"
+rsync -aAXH --info=progress2 / "$WORK/chroot" \
+  --exclude="/dev/*" --exclude="/proc/*" --exclude="/sys/*" --exclude="/tmp/*" \
+  --exclude="/run/*" --exclude="/mnt/*" --exclude="/media/*" --exclude="/lost+found" \
+  --exclude="/home/*" --exclude="/root/*" --exclude="/swapfile" --exclude="/swap.img" \
+  --exclude="$WORK" --exclude="/var/tmp/*" --exclude="/var/cache/apt/archives/*.deb" \
+  --exclude="/var/lib/apt/lists/*" --exclude="/var/log/*" \
+  --exclude="/etc/ssh/ssh_host_*" --exclude="/etc/machine-id" \
+  --exclude="/etc/fstab" --exclude="/etc/crypttab" --exclude="/etc/mtab" \
+  --exclude="/etc/NetworkManager/system-connections/*" \
+  --exclude="/etc/wpa_supplicant/*.conf" \
+  --exclude="/etc/wpa_supplicant/*.conf.d/*" \
+  --exclude="/var/lib/NetworkManager/*" \
+  --exclude="/var/lib/iwd/*" \
+  --exclude="/etc/ppp/*-secrets" \
+  --exclude="/var/backups/*" \
+  --exclude="/var/crash/*" \
+  --exclude="/var/mail/*" --exclude="/var/spool/*" \
+  --exclude="/var/lib/bluetooth/*" \
+  --exclude="/var/lib/samba/private/*" \
+  --exclude="/var/lib/systemd/coredump/*" \
+  --exclude="/var/lib/mysql/*" --exclude="/var/lib/postgresql/*" \
+  --exclude="/var/lib/docker/*" --exclude="/var/lib/containers/*" \
+  --exclude="/etc/ssl/private/*" --exclude="/etc/letsencrypt/*" \
+  --exclude="/etc/openvpn/*" --exclude="/etc/wireguard/*" \
+  --exclude="/etc/ipsec.secrets" --exclude="/etc/ipsec.d/private/*" \
+  --exclude="/etc/apt/auth.conf" --exclude="/etc/apt/auth.conf.d/*" \
+  --exclude="/etc/msmtprc" --exclude="/etc/ssmtp/*" \
+  --exclude="/etc/postfix/sasl_passwd*" \
+  --exclude="/etc/samba/smbpasswd" 
+
+mkdir -p "$WORK"/chroot/{dev,proc,sys,tmp,run,mnt,media,home,root}
+mkdir -p "$WORK/chroot/etc/NetworkManager/system-connections"
+chmod 1777 "$WORK/chroot/tmp"
+chmod 700 "$WORK/chroot/root"
+: > "$WORK/chroot/etc/machine-id"
+: > "$WORK/chroot/etc/fstab"
+echo "$HOSTNAME_LIVE" > "$WORK/chroot/etc/hostname"
+
+cp --remove-destination /etc/resolv.conf "$WORK/chroot/etc/resolv.conf"
+
+echo ">> Preparing chroot"
+for d in dev dev/pts proc sys; do mount --bind "/$d" "$WORK/chroot/$d"; done
+cleanup() {
+  for d in dev/pts dev proc sys; do umount -l "$WORK/chroot/$d" 2>/dev/null || true; done
+}
+trap cleanup EXIT
+
+chroot "$WORK/chroot" /usr/bin/env \
+  LIVE_USER="$USERNAME_LIVE" \
+  LIVE_PASS="$PASSWORD_LIVE" \
+  LIVE_SESSION="$SESSION" \
+  LIVE_DM="$DISPLAY_MANAGER" \
+  WITH_CALAMARES="$INSTALL_CALAMARES" \
+  /bin/bash -s <<'EOS'
+set -e
+
+# Remove host regular users copied from the build machine
+for u in $(awk -F: '$3>=1000 && $3<60000 {print $1}' /etc/passwd); do
+  userdel -f "$u" 2>/dev/null || true
+done
+rm -rf /var/lib/live/config
+rm -f /etc/sudoers.d/*live* 2>/dev/null || true
+
+# Create the live user
+useradd -m -s /bin/bash "$LIVE_USER"
+for g in sudo audio video plugdev netdev cdrom floppy dip bluetooth scanner lpadmin; do
+  getent group "$g" >/dev/null && usermod -aG "$g" "$LIVE_USER" || true
+done
+echo "${LIVE_USER}:${LIVE_PASS}" | chpasswd
+passwd -l root >/dev/null 2>&1 || true
+
+echo "$LIVE_USER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/99-live-user
+chmod 0440 /etc/sudoers.d/99-live-user
+
+# Default session hint (read by lightdm, kdm and others)
+printf '[Desktop]\nSession=%s\n' "$LIVE_SESSION" > "/home/$LIVE_USER/.dmrc"
+chown "$LIVE_USER:$LIVE_USER" "/home/$LIVE_USER/.dmrc"
+
+# ---------- Autologin for the chosen display manager ----------
+case "$LIVE_DM" in
+  lightdm)
+    for f in /etc/lightdm/lightdm.conf /etc/lightdm/lightdm.conf.d/*.conf /usr/share/lightdm/lightdm.conf.d/*.conf; do
+      [ -f "$f" ] && sed -i -E '/^\s*autologin-(user|user-timeout|session)\s*=/d' "$f" || true
+    done
+    mkdir -p /etc/lightdm/lightdm.conf.d
+    cat > /etc/lightdm/lightdm.conf.d/99-live-autologin.conf <<EOF
+[Seat:*]
+autologin-user=$LIVE_USER
+autologin-user-timeout=0
+autologin-session=$LIVE_SESSION
+user-session=$LIVE_SESSION
+EOF
+    getent group autologin >/dev/null || groupadd -r autologin
+    usermod -aG autologin "$LIVE_USER" || true
+    getent group nopasswdlogin >/dev/null || groupadd -r nopasswdlogin
+    usermod -aG nopasswdlogin "$LIVE_USER" || true
+    ;;
+
+  gdm3)
+    mkdir -p /etc/gdm3
+    for f in /etc/gdm3/daemon.conf /etc/gdm3/custom.conf; do
+      [ -f "$f" ] || printf '[daemon]\n' > "$f"
+      grep -q '^\[daemon\]' "$f" || printf '\n[daemon]\n' >> "$f"
+      sed -i -E '/^\s*#?\s*(AutomaticLoginEnable|AutomaticLogin|TimedLoginEnable)\s*=/d' "$f"
+      sed -i "/^\[daemon\]/a AutomaticLoginEnable=true\nAutomaticLogin=$LIVE_USER" "$f"
+    done
+    mkdir -p /var/lib/AccountsService/users
+    cat > "/var/lib/AccountsService/users/$LIVE_USER" <<EOF
+[User]
+Session=$LIVE_SESSION
+XSession=$LIVE_SESSION
+SystemAccount=false
+EOF
+    ;;
+
+  sddm)
+    mkdir -p /etc/sddm.conf.d
+    rm -f /etc/sddm.conf.d/*autologin*.conf 2>/dev/null || true
+    [ -f /etc/sddm.conf ] && sed -i -E '/^\s*(User|Session|Relogin)\s*=/d' /etc/sddm.conf || true
+    cat > /etc/sddm.conf.d/99-live-autologin.conf <<EOF
+[Autologin]
+User=$LIVE_USER
+Session=$LIVE_SESSION.desktop
+Relogin=false
+EOF
+    ;;
+esac
+
+# ---------- Calamares installer (live ISO only) ----------
+if [ "$WITH_CALAMARES" = "yes" ]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update
+  apt-get install -y calamares calamares-settings-debian
+
+  mkdir -p /etc/calamares/modules
+  cat > /etc/calamares/modules/removeuser.conf <<EOF
+---
+username: $LIVE_USER
+EOF
+
+  install -d -o "$LIVE_USER" -g "$LIVE_USER" "/home/$LIVE_USER/Desktop"
+  if [ -f /usr/share/applications/calamares-install-debian.desktop ]; then
+    cp /usr/share/applications/calamares-install-debian.desktop "/home/$LIVE_USER/Desktop/"
+    chown "$LIVE_USER:$LIVE_USER" "/home/$LIVE_USER/Desktop/calamares-install-debian.desktop"
+    chmod +x "/home/$LIVE_USER/Desktop/calamares-install-debian.desktop"
+  fi
+fi
+
+# Recreate the default self-signed cert if ssl-cert is installed
+if command -v make-ssl-cert >/dev/null 2>&1; then
+  make-ssl-cert generate-default-snakeoil --force-overwrite || true
+fi
+
+# Scrub saved network credentials
+rm -f /etc/NetworkManager/system-connections/* 2>/dev/null || true
+rm -rf /var/lib/NetworkManager/* /var/lib/iwd/* 2>/dev/null || true
+
+update-initramfs -u -k all
+apt-get clean
+rm -rf /var/lib/apt/lists/*
+EOS
+cleanup; trap - EXIT
+
+echo ">> Building squashfs"
+mksquashfs "$WORK/chroot" "$WORK/staging/live/filesystem.squashfs" -comp xz -e boot
+
+KERNEL=$(ls -1 "$WORK"/chroot/boot/vmlinuz-* | sort -V | tail -n1)
+INITRD=$(ls -1 "$WORK"/chroot/boot/initrd.img-* | sort -V | tail -n1)
+cp "$KERNEL" "$WORK/staging/live/vmlinuz"
+cp "$INITRD" "$WORK/staging/live/initrd"
+
+PARAMS="boot=live components quiet splash username=$USERNAME_LIVE hostname=$HOSTNAME_LIVE"
+
+echo ">> Writing boot configs"
+cat > "$WORK/staging/isolinux/isolinux.cfg" <<EOF
+UI vesamenu.c32
+MENU TITLE Boot Menu
+DEFAULT linux
+TIMEOUT 600
+MENU RESOLUTION 640 480
+
+LABEL linux
+  MENU LABEL Debian Live [BIOS/ISOLINUX]
+  MENU DEFAULT
+  KERNEL /live/vmlinuz
+  APPEND initrd=/live/initrd $PARAMS
+
+LABEL linux-nomodeset
+  MENU LABEL Debian Live [BIOS/ISOLINUX] (nomodeset)
+  KERNEL /live/vmlinuz
+  APPEND initrd=/live/initrd $PARAMS nomodeset
+EOF
+
+cat > "$WORK/staging/boot/grub/grub.cfg" <<EOF
+insmod part_gpt
+insmod part_msdos
+insmod fat
+insmod iso9660
+insmod all_video
+insmod font
+
+set default="0"
+set timeout=30
+
+menuentry "Debian Live [EFI/GRUB]" {
+    search --no-floppy --set=root --label $LABEL
+    linux (\$root)/live/vmlinuz $PARAMS
+    initrd (\$root)/live/initrd
+}
+
+menuentry "Debian Live [EFI/GRUB] (nomodeset)" {
+    search --no-floppy --set=root --label $LABEL
+    linux (\$root)/live/vmlinuz $PARAMS nomodeset
+    initrd (\$root)/live/initrd
+}
+EOF
+cp "$WORK/staging/boot/grub/grub.cfg" "$WORK/staging/EFI/BOOT/"
+
+cat > "$WORK/tmp/grub-embed.cfg" <<'EOF'
+if ! [ -d "$cmdpath" ]; then
+    if regexp --set=1:isodevice '^(\([^)]+\))\/?[Ee][Ff][Ii]\/[Bb][Oo][Oo][Tt]\/?$' "$cmdpath"; then
+        cmdpath="${isodevice}/EFI/BOOT"
+    fi
+fi
+configfile "${cmdpath}/grub.cfg"
+EOF
+
+echo ">> BIOS + EFI bootloaders"
+cp /usr/lib/ISOLINUX/isolinux.bin "$WORK/staging/isolinux/"
+cp /usr/lib/syslinux/modules/bios/* "$WORK/staging/isolinux/"
+cp -r /usr/lib/grub/x86_64-efi/* "$WORK/staging/boot/grub/x86_64-efi/"
+
+for pair in "i386-efi:BOOTIA32.EFI" "x86_64-efi:BOOTx64.EFI"; do
+  grub-mkstandalone -O "${pair%%:*}" \
+    --modules="part_gpt part_msdos fat iso9660" \
+    --locales="" --themes="" --fonts="" \
+    --output="$WORK/staging/EFI/BOOT/${pair##*:}" \
+    "boot/grub/grub.cfg=$WORK/tmp/grub-embed.cfg"
+done
+
+(
+  cd "$WORK/staging"
+  dd if=/dev/zero of=efiboot.img bs=1M count=20
+  mkfs.vfat efiboot.img
+  mmd -i efiboot.img ::/EFI ::/EFI/BOOT
+  mcopy -vi efiboot.img EFI/BOOT/BOOTIA32.EFI EFI/BOOT/BOOTx64.EFI \
+        boot/grub/grub.cfg ::/EFI/BOOT/
+)
+
+echo ">> Building ISO"
+xorriso -as mkisofs -iso-level 3 -o "$WORK/$ISONAME.iso" \
+  -full-iso9660-filenames -volid "$LABEL" \
+  --mbr-force-bootable -partition_offset 16 -joliet -joliet-long -rational-rock \
+  -isohybrid-mbr /usr/lib/ISOLINUX/isohdpfx.bin \
+  -eltorito-boot isolinux/isolinux.bin -no-emul-boot -boot-load-size 4 -boot-info-table \
+  --eltorito-catalog isolinux/isolinux.cat \
+  -eltorito-alt-boot -e --interval:appended_partition_2:all:: -no-emul-boot \
+  -isohybrid-gpt-basdat \
+  -append_partition 2 C12A7328-F81F-11D2-BA4B-00A0C93EC93B "$WORK/staging/efiboot.img" \
+  "$WORK/staging"
+
+mv "$WORK/$ISONAME.iso" "$OUTDIR/$ISONAME.iso"
+chmod 644 "$OUTDIR/$ISONAME.iso"
+[ -n "${SUDO_USER:-}" ] && chown "$SUDO_USER": "$OUTDIR/$ISONAME.iso"
+rm -rf "$WORK"
+echo "Done: $OUTDIR/$ISONAME.iso  (login: $USERNAME_LIVE / $PASSWORD_LIVE) Enjoy!"
