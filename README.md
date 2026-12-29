@@ -1,7 +1,7 @@
 # Debian-LiveISO-Toolkit
 Fully updated for Debian 13 "trixie"
 
-1) Ensure all these dependcies are installed and your user has sudo
+1) Ensure all these dependcies are installed and your user has sudo. The script does it automatically as well.
 
   'sudo apt update'
   
