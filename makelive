@@ -2,8 +2,6 @@
 # makelive - build a bootable live ISO (with optional Calamares installer) from the
 # running Debian 13 system. Run as root: sudo ./makelive
 
-# BE SURE THERE IS AN EMPTY LINE AT THE END OF THE SCRIPT
-
 # Ensure all these dependcies are installed
 # apt-get update
 # apt-get install -y rsync squashfs-tools xorriso isolinux syslinux-common \
@@ -13,11 +11,11 @@
 set -euo pipefail
 
 # ---------- Settings ----------
-HOSTNAME_LIVE=debian-live
-USERNAME_LIVE=debian-user     # lowercase only
+HOSTNAME_LIVE=debian-rt-live
+USERNAME_LIVE=rcrt            # lowercase only
 PASSWORD_LIVE=password        # password for the live user
-ISONAME=debian-live
-LABEL=DEBLIVE
+ISONAME=debian-rt-live
+LABEL=DEBRTLIVE
 DISPLAY_MANAGER=lightdm       # lightdm | gdm3 | sddm  (must be installed on this system)
 SESSION=xfce                  # session name without .desktop (xfce, plasma, gnome, ...)
 INSTALL_CALAMARES=yes         # yes/no: add the GUI installer to the live ISO only
@@ -175,7 +173,7 @@ esac
 if [ "$WITH_CALAMARES" = "yes" ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update
-  apt-get install -y calamares calamares-settings-debian
+  apt-get install -y calamares calamares-settings-debian grub-efi-amd64-bin grub-efi-amd64-signed shim-signed grub-pc-bin efibootmgr os-prober
 
   mkdir -p /etc/calamares/modules
   cat > /etc/calamares/modules/removeuser.conf <<EOF
@@ -202,12 +200,11 @@ rm -rf /var/lib/NetworkManager/* /var/lib/iwd/* 2>/dev/null || true
 
 update-initramfs -u -k all
 apt-get clean
-rm -rf /var/lib/apt/lists/*
 EOS
 cleanup; trap - EXIT
 
 echo ">> Building squashfs"
-mksquashfs "$WORK/chroot" "$WORK/staging/live/filesystem.squashfs" -comp xz -e boot
+mksquashfs "$WORK/chroot" "$WORK/staging/live/filesystem.squashfs" -comp xz
 
 KERNEL=$(ls -1 "$WORK"/chroot/boot/vmlinuz-* | sort -V | tail -n1)
 INITRD=$(ls -1 "$WORK"/chroot/boot/initrd.img-* | sort -V | tail -n1)
@@ -308,4 +305,5 @@ mv "$WORK/$ISONAME.iso" "$OUTDIR/$ISONAME.iso"
 chmod 644 "$OUTDIR/$ISONAME.iso"
 [ -n "${SUDO_USER:-}" ] && chown "$SUDO_USER": "$OUTDIR/$ISONAME.iso"
 rm -rf "$WORK"
-echo "Done: $OUTDIR/$ISONAME.iso  (login: $USERNAME_LIVE / $PASSWORD_LIVE) Enjoy!"
+echo "Done: $OUTDIR/$ISONAME.iso  (login: $USERNAME_LIVE / $PASSWORD_LIVE)"
+
