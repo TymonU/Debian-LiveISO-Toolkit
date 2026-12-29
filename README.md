@@ -25,3 +25,6 @@ All settings and personal information files are not preserved. This is for makin
 Enjoy!
 
 Note that I do not update this often. Before today, Dec 28th, 2026, the last update was over 4 years ago.
+
+Most recent updates cleaned up the installer and live user as well as fixed a couple bugs with the installer. 
+All is well now!
