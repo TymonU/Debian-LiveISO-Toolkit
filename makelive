@@ -3,19 +3,17 @@
 # running Debian 13 system. Run as root: sudo ./makelive
 
 # Ensure all these dependcies are installed
-# apt-get update
-# apt-get install -y rsync squashfs-tools xorriso isolinux syslinux-common \
-#    grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin grub-common mtools dosfstools \
-#    live-boot live-config live-config-systemd initramfs-tools sudo user-setup
+apt-get update
+apt-get install -y rsync squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin grub-common mtools dosfstools live-boot live-config live-config-systemd initramfs-tools sudo user-setup
 
 set -euo pipefail
 
 # ---------- Settings ----------
-HOSTNAME_LIVE=debian-rt-live
-USERNAME_LIVE=rcrt            # lowercase only
+HOSTNAME_LIVE=debian-live
+USERNAME_LIVE=debian-live     # lowercase only
 PASSWORD_LIVE=password        # password for the live user
-ISONAME=debian-rt-live
-LABEL=DEBRTLIVE
+ISONAME=debian-live
+LABEL=DEBLIVE
 DISPLAY_MANAGER=lightdm       # lightdm | gdm3 | sddm  (must be installed on this system)
 SESSION=xfce                  # session name without .desktop (xfce, plasma, gnome, ...)
 INSTALL_CALAMARES=yes         # yes/no: add the GUI installer to the live ISO only
@@ -193,6 +191,56 @@ fi
 if command -v make-ssl-cert >/dev/null 2>&1; then
   make-ssl-cert generate-default-snakeoil --force-overwrite || true
 fi
+
+# First-boot cleanup on the INSTALLED system (never runs in the live session)
+cat > /usr/local/sbin/live-cleanup <<'EOF'
+#!/bin/bash
+U="__LIVE_USER__"
+
+# Only proceed if the installer created a different regular user
+other=$(awk -F: -v u="$U" '$3>=1000 && $3<60000 && $1!=u {print $1}' /etc/passwd | head -n1)
+[ -n "$other" ] || exit 0
+
+pkill -u "$U" 2>/dev/null || true
+userdel -rf "$U" 2>/dev/null || true
+
+# Autologin and sudo leftovers (all display managers)
+rm -f /etc/sudoers.d/99-live-user
+rm -f /etc/lightdm/lightdm.conf.d/99-live-autologin.conf
+rm -f /etc/sddm.conf.d/99-live-autologin.conf
+rm -f "/var/lib/AccountsService/users/$U"
+for f in /etc/gdm3/daemon.conf /etc/gdm3/custom.conf; do
+  [ -f "$f" ] && sed -i -E '/^\s*(AutomaticLoginEnable|AutomaticLogin)\s*=/d' "$f"
+done
+
+# Remove the installer
+DEBIAN_FRONTEND=noninteractive apt-get purge -y calamares calamares-settings-debian || true
+rm -rf /etc/calamares
+
+# Remove this service
+systemctl disable live-cleanup.service 2>/dev/null || true
+rm -f /etc/systemd/system/live-cleanup.service /usr/local/sbin/live-cleanup
+exit 0
+EOF
+sed -i "s/__LIVE_USER__/$LIVE_USER/" /usr/local/sbin/live-cleanup
+chmod +x /usr/local/sbin/live-cleanup
+
+cat > /etc/systemd/system/live-cleanup.service <<'EOF'
+[Unit]
+Description=Remove live-session user and installer after installation
+ConditionKernelCommandLine=!boot=live
+After=local-fs.target
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/live-cleanup
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl enable live-cleanup.service || \
+  ln -sf /etc/systemd/system/live-cleanup.service /etc/systemd/system/multi-user.target.wants/live-cleanup.service
 
 # Scrub saved network credentials
 rm -f /etc/NetworkManager/system-connections/* 2>/dev/null || true
