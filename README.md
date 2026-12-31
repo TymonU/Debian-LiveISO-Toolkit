@@ -39,6 +39,7 @@ Write it to a USB stick (replace `/dev/sdX` with your USB device and double-chec
 ```bash
 sudo dd if=~/debian-live.iso of=/dev/sdX bs=4M status=progress conv=fsync
 ```
+Balena Etcher or any GUI that can write an image to a usb stick will also work. It uses common compression.
 
 Always test a new ISO in a VM (QEMU or VirtualBox) in both BIOS and UEFI modes before relying on it.
 
