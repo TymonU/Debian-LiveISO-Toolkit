@@ -31,6 +31,8 @@ chmod +x makelive
 nano makelive          # edit the settings block at the top
 sudo ./makelive
 ```
+The finished ISO is written to your home folder as `debian-live.iso` (the name is configurable).
+
 ## GUI (makeliveGUI)
 
 `makeliveGUI` is a simple graphical front-end for `makelive`, built with zenity. It asks the same questions as the settings table and then builds the ISO while showing a progress bar.
@@ -52,7 +54,7 @@ It walks you through these steps: (Anything left as-is or blank will fall to def
 Install them with:
 
 ```bash
-sudo apt install zenity polkit-1-gnome
+sudo apt install zenity
 ```
 
 If `pkexec true` gives an "authentication agent" error, install one for your desktop (for example `lxpolkit`) and add it to your session autostart. As an alternative, start the GUI as root with `sudo ./makeliveGUI` and it will skip `pkexec`.
@@ -267,3 +269,6 @@ GPL 3.0 - Freely distributible. Do what you want.
 
 Written by Christopher Stonich. Inspired by Remastersys and the Debian Live project.
 
+## Plans
+
+- Make an installable Debian Package with menu link.
