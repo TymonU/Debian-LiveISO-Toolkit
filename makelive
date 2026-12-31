@@ -6,16 +6,16 @@
 set -euo pipefail
 
 # ---------- Settings ----------
-MODE=dist                     # dist | backup
-HOSTNAME_LIVE=debian-live     # dist only
-USERNAME_LIVE=user            # dist only, lowercase
-PASSWORD_LIVE=live            # dist only
-DISPLAY_MANAGER=lightdm       # dist only: lightdm | gdm3 | sddm
-SESSION=xfce                  # dist only: session name without .desktop
-INSTALL_CALAMARES=yes         # dist only: yes/no GUI installer on the live ISO
-ENABLE_ROOT=no                # dist only: yes/no restore root login after install
-ISONAME=debian-live
-LABEL=DEBLIVE
+MODE=${MODE:-dist}                         # dist | backup
+HOSTNAME_LIVE=${HOSTNAME_LIVE:-debian-live}
+USERNAME_LIVE=${USERNAME_LIVE:-user}
+PASSWORD_LIVE=${PASSWORD_LIVE:-live}
+DISPLAY_MANAGER=${DISPLAY_MANAGER:-lightdm}  # lightdm | gdm3 | sddm
+SESSION=${SESSION:-xfce}
+INSTALL_CALAMARES=${INSTALL_CALAMARES:-yes}
+ENABLE_ROOT=${ENABLE_ROOT:-no}
+ISONAME=${ISONAME:-debian-live}
+LABEL=${LABEL:-DEBLIVE}
 # ------------------------------
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root"; exit 1; }
