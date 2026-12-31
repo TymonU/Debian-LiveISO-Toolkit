@@ -1,0 +1,168 @@
+#!/bin/bash
+# makeliveGUI - zenity front-end for makelive
+set -u
+
+TITLE="makeliveGUI"
+HERE="$(dirname "$(readlink -f "$0")")"
+MAKELIVE="$HERE/makelive"
+PATH="$PATH:/usr/sbin:/sbin"
+
+command -v zenity >/dev/null || { echo "zenity is required: sudo apt install zenity"; exit 1; }
+[ -x "$MAKELIVE" ] || { zenity --error --title="$TITLE" --text="makelive not found or not executable next to this script."; exit 1; }
+if [ "$EUID" -ne 0 ] && ! command -v pkexec >/dev/null; then
+  zenity --error --title="$TITLE" --text="pkexec (polkit) is required to run the build as root."; exit 1
+fi
+
+REAL_USER=${SUDO_USER:-$USER}
+USER_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
+
+# ---- 1. Backup or shareable ----
+CHOICE=$(zenity --list --radiolist --title="$TITLE" \
+  --text="What do you want to create?" --width=600 --height=300 \
+  --column="" --column="id" --column="Type" --hide-column=2 --print-column=2 \
+  TRUE backup "Full backup of this computer (private: includes your files and passwords)" \
+  FALSE shareable "Shareable ISO (no personal files, live user, optional installer)") || exit 0
+
+if [ "$CHOICE" = backup ]; then
+  MODE=backup
+else
+  MODE=dist
+fi
+
+# ---- 2. Names ----
+ask() {   # usage: ask "text" "default" [extra zenity args]
+  zenity --entry --title="$TITLE" --width=460 --text="$1" --entry-text="$2" "${@:3}"
+}
+
+F_ISO=$(ask "ISO file name (without .iso):" "debian-live") || exit 0
+F_LABEL=$(ask "Volume label:" "DEBLIVE") || exit 0
+
+if [ "$MODE" = dist ]; then
+  F_HOST=$(ask "Live hostname:" "debian-live") || exit 0
+  F_USER=$(ask "Live user name (lowercase):" "user") || exit 0
+  while true; do
+    F_PASS=$(ask "Live user password (leave blank for 'live'):" "" --hide-text) || exit 0
+    F_PASS2=$(ask "Type the password again to confirm:" "" --hide-text) || exit 0
+    [ "$F_PASS" = "$F_PASS2" ] && break
+    zenity --warning --title="$TITLE" --width=360 --text="The passwords did not match. Please try again."
+  done
+fi
+
+ISONAME=$(printf '%s' "${F_ISO:-debian-live}" | sed 's/\.iso$//I' | tr -cd 'A-Za-z0-9._-')
+LABEL=$(printf '%s' "${F_LABEL:-DEBLIVE}" | tr a-z A-Z | tr -cd 'A-Z0-9_' | cut -c1-32)
+[ -n "$ISONAME" ] || ISONAME=debian-live
+[ -n "$LABEL" ] || LABEL=DEBLIVE
+
+ENVV=(SUDO_USER="$REAL_USER" MODE="$MODE" ISONAME="$ISONAME" LABEL="$LABEL")
+SUMMARY="Type: $CHOICE\nISO: $USER_HOME/$ISONAME.iso\nLabel: $LABEL"
+
+# ---- 3. Shareable-only options ----
+if [ "$MODE" = dist ]; then
+  HOSTNAME_LIVE=${F_HOST:-debian-live}
+  USERNAME_LIVE=${F_USER:-user}
+  PASSWORD_LIVE=${F_PASS:-live}
+  if ! [[ "$USERNAME_LIVE" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+    zenity --error --title="$TITLE" --text="The user name must be lowercase letters, digits, - or _."; exit 1
+  fi
+
+  # Installed display managers
+  DEFAULT_DM=$(basename "$(cat /etc/X11/default-display-manager 2>/dev/null)" 2>/dev/null)
+  DMS=()
+  for dm in lightdm gdm3 sddm; do
+    command -v "$dm" >/dev/null || continue
+    if [ "$dm" = "$DEFAULT_DM" ]; then DMS+=(TRUE "$dm"); else DMS+=(FALSE "$dm"); fi
+  done
+  if [ ${#DMS[@]} -eq 0 ]; then
+    zenity --error --title="$TITLE" --text="No supported display manager found (lightdm, gdm3 or sddm)."; exit 1
+  elif [ ${#DMS[@]} -eq 2 ]; then
+    DISPLAY_MANAGER=${DMS[1]}
+  else
+    [[ " ${DMS[*]} " == *" TRUE "* ]] || DMS[0]=TRUE
+    DISPLAY_MANAGER=$(zenity --list --radiolist --title="$TITLE" \
+      --text="Which display manager should auto-login?" --width=360 --height=260 \
+      --column="" --column="Display manager" "${DMS[@]}") || exit 0
+  fi
+
+  # Detected desktop sessions
+  SESS=()
+  have_default=no
+  for f in /usr/share/xsessions/*.desktop /usr/share/wayland-sessions/*.desktop; do
+    [ -f "$f" ] || continue
+    id=$(basename "$f" .desktop)
+    name=$(grep -m1 '^Name=' "$f" | cut -d= -f2)
+    kind=X11; [[ "$f" == *wayland-sessions* ]] && kind=Wayland
+    sel=FALSE
+    if [ "$id" = xfce ] && [ "$have_default" = no ]; then sel=TRUE; have_default=yes; fi
+    SESS+=("$sel" "$id" "${name:-$id} ($kind)")
+  done
+  if [ ${#SESS[@]} -eq 0 ]; then
+    zenity --error --title="$TITLE" --text="No desktop sessions found in /usr/share/xsessions."; exit 1
+  fi
+  [ "$have_default" = yes ] || SESS[0]=TRUE
+  SESSION=$(zenity --list --radiolist --title="$TITLE" \
+    --text="Which desktop session should the live user get?" --width=520 --height=340 \
+    --column="" --column="id" --column="Session" --hide-column=2 --print-column=2 \
+    "${SESS[@]}") || exit 0
+
+  # Yes/no options as checkboxes
+  OPTS=$(zenity --list --checklist --title="$TITLE" --separator=" " \
+    --text="Options" --width=520 --height=240 \
+    --column="" --column="id" --column="Option" --hide-column=2 --print-column=2 \
+    TRUE calamares "Add the Calamares installer to the live ISO" \
+    FALSE root "Restore root login after installation") || exit 0
+  INSTALL_CALAMARES=no; ENABLE_ROOT=no
+  [[ " $OPTS " == *" calamares "* ]] && INSTALL_CALAMARES=yes
+  [[ " $OPTS " == *" root "* ]] && ENABLE_ROOT=yes
+
+  ENVV+=(HOSTNAME_LIVE="$HOSTNAME_LIVE" USERNAME_LIVE="$USERNAME_LIVE" PASSWORD_LIVE="$PASSWORD_LIVE"
+         DISPLAY_MANAGER="$DISPLAY_MANAGER" SESSION="$SESSION"
+         INSTALL_CALAMARES="$INSTALL_CALAMARES" ENABLE_ROOT="$ENABLE_ROOT")
+  SUMMARY+="\nHostname: $HOSTNAME_LIVE\nUser: $USERNAME_LIVE\nDisplay manager: $DISPLAY_MANAGER\nSession: $SESSION\nInstaller: $INSTALL_CALAMARES\nRestore root: $ENABLE_ROOT"
+else
+  SUMMARY+="\n\nThis ISO will contain your files, passwords and keys. Keep it private."
+fi
+
+# ---- 4. Confirm ----
+zenity --question --title="$TITLE" --width=420 --ok-label="Build" \
+  --text="Ready to build:\n\n$SUMMARY\n\nYou will be asked for your password." || exit 0
+
+# ---- 5. Build with progress bar ----
+if [ "$EUID" -eq 0 ]; then
+  RUN=(env "${ENVV[@]}" "$MAKELIVE")
+else
+  RUN=(pkexec env "${ENVV[@]}" "$MAKELIVE")
+fi
+
+LOG=$(mktemp)
+RC="$LOG.rc"
+( "${RUN[@]}" >"$LOG" 2>&1; echo $? >"$RC" ) &
+BUILD=$!
+
+tail -n +1 -f "$LOG" --pid=$BUILD 2>/dev/null | while IFS= read -r line; do
+  case "$line" in
+    ">> Installing build dependencies"*) p=5;  m="Installing build tools..." ;;
+    ">> Copying system"*)               p=10; m="Copying the system (this takes the longest)..." ;;
+    ">> Preparing chroot"*)             p=45; m="Preparing the image..." ;;
+    ">> Building squashfs"*)            p=60; m="Compressing the file system..." ;;
+    ">> Writing boot configs"*)         p=85; m="Writing boot menus..." ;;
+    ">> BIOS + EFI bootloaders"*)       p=90; m="Adding boot loaders..." ;;
+    ">> Building ISO"*)                 p=95; m="Building the ISO..." ;;
+    *) continue ;;
+  esac
+  echo "$p"
+  echo "# $m"
+done | zenity --progress --title="$TITLE" --text="Starting..." \
+      --percentage=0 --auto-close --no-cancel --width=460
+
+wait $BUILD 2>/dev/null
+RCODE=$(cat "$RC" 2>/dev/null || echo 1)
+
+if [ "$RCODE" = "0" ]; then
+  zenity --info --title="$TITLE" --width=420 --no-markup \
+    --text="Done!\n\nYour ISO is here:\n$USER_HOME/$ISONAME.iso"
+else
+  zenity --error --title="$TITLE" --width=520 --no-markup \
+    --text="The build failed.\n\nLast lines of the log:\n\n$(tail -n 15 "$LOG")"
+fi
+rm -f "$LOG" "$RC"
+exit "$RCODE"
