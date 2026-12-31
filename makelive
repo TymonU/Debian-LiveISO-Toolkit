@@ -17,6 +17,7 @@ LABEL=DEBLIVE
 DISPLAY_MANAGER=lightdm       # lightdm | gdm3 | sddm  (must be installed on this system)
 SESSION=xfce                  # session name without .desktop (xfce, plasma, gnome, ...)
 INSTALL_CALAMARES=yes         # yes/no: add the GUI installer to the live ISO only
+ENABLE_ROOT=no                # yes/no: restore root login (password = installer user's) after install
 # ------------------------------
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root"; exit 1; }
@@ -91,6 +92,7 @@ chroot "$WORK/chroot" /usr/bin/env \
   LIVE_PASS="$PASSWORD_LIVE" \
   LIVE_SESSION="$SESSION" \
   LIVE_DM="$DISPLAY_MANAGER" \
+  ENABLE_ROOT="$ENABLE_ROOT" \
   WITH_CALAMARES="$INSTALL_CALAMARES" \
   /bin/bash -s <<'EOS'
 set -e
@@ -204,6 +206,17 @@ other=$(awk -F: -v u="$U" '$3>=1000 && $3<60000 && $1!=u {print $1}' /etc/passwd
 pkill -u "$U" 2>/dev/null || true
 userdel -rf "$U" 2>/dev/null || true
 
+# Optionally restore root login (same password as the installer-created user)
+if [ "__ENABLE_ROOT__" = "yes" ]; then
+  hash=$(getent shadow "$other" | cut -d: -f2)
+  case "$hash" in
+    \$*) usermod -p "$hash" root && usermod -U root 2>/dev/null || true ;;
+  esac
+  for f in /etc/pam.d/lightdm /etc/pam.d/gdm-password /etc/pam.d/gdm-autologin /etc/pam.d/sddm; do
+    [ -f "$f" ] && sed -i -E '/^[^#].*pam_succeed_if\.so.*user != root/ s/^/#/' "$f"
+  done
+fi
+
 # Autologin and sudo leftovers (all display managers)
 rm -f /etc/sudoers.d/99-live-user
 rm -f /etc/lightdm/lightdm.conf.d/99-live-autologin.conf
@@ -222,7 +235,7 @@ systemctl disable live-cleanup.service 2>/dev/null || true
 rm -f /etc/systemd/system/live-cleanup.service /usr/local/sbin/live-cleanup
 exit 0
 EOF
-sed -i "s/__LIVE_USER__/$LIVE_USER/" /usr/local/sbin/live-cleanup
+sed -i "s/__LIVE_USER__/$LIVE_USER/; s/__ENABLE_ROOT__/$ENABLE_ROOT/" /usr/local/sbin/live-cleanup
 chmod +x /usr/local/sbin/live-cleanup
 
 cat > /etc/systemd/system/live-cleanup.service <<'EOF'
@@ -354,4 +367,3 @@ chmod 644 "$OUTDIR/$ISONAME.iso"
 [ -n "${SUDO_USER:-}" ] && chown "$SUDO_USER": "$OUTDIR/$ISONAME.iso"
 rm -rf "$WORK"
 echo "Done: $OUTDIR/$ISONAME.iso  (login: $USERNAME_LIVE / $PASSWORD_LIVE)"
-
