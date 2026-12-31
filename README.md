@@ -31,15 +31,60 @@ chmod +x makelive
 nano makelive          # edit the settings block at the top
 sudo ./makelive
 ```
+## GUI (makeliveGUI)
+
+`makeliveGUI` is a simple graphical front-end for `makelive`, built with zenity. It asks the same questions as the settings table and then builds the ISO while showing a progress bar.
+
+It walks you through these steps: (Anything left as-is or blank will fall to default)
+
+1. Choose **Full backup** or **Shareable ISO**.
+2. Enter the ISO name and volume label. For a shareable ISO, also enter the live hostname, user name and password (the password is asked twice).
+3. For a shareable ISO, pick the display manager (only installed ones are listed) and the desktop session (detected automatically).
+4. Tick the checkboxes for the Calamares installer and for restoring root login.
+5. Confirm and build. The progress bar shows each stage, and a final message shows where the ISO was saved.
+
+### GUI requirements
+
+- `makeliveGUI` and `makelive` in the same folder, both executable.
+- `zenity` for the dialogs.
+- `pkexec` (from `polkit`) and a running polkit authentication agent, so the build can ask for your password and run as root.
+
+Install them with:
+
+```bash
+sudo apt install zenity polkit-1-gnome
+```
+
+If `pkexec true` gives an "authentication agent" error, install one for your desktop (for example `lxpolkit`) and add it to your session autostart. As an alternative, start the GUI as root with `sudo ./makeliveGUI` and it will skip `pkexec`.
+
+### Running it
+
+```bash
+chmod +x makelive makeliveGUI
+./makeliveGUI
+```
 
 The finished ISO is written to your home folder as `debian-live.iso` (the name is configurable).
 
-Write it to a USB stick (replace `/dev/sdX` with your USB device and double-check it with `lsblk`, because this erases the target):
+
+
+### Writing the ISO to a USB stick
+
+The ISO is a hybrid image, so it can be written straight to a USB stick.
+
+**Graphical tools** (the easiest option):
+
+- [Balena Etcher](https://etcher.balena.io/)
+- GNOME Disks (Restore Disk Image)
+- Rufus on Windows (choose DD Image mode when asked)
+
+Other image-to-USB tools should work as well. Pick the ISO, pick the USB stick, and write it.
+
+**Command line:** replace `/dev/sdX` with your USB device and double-check it with `lsblk`, because this erases the target.
 
 ```bash
 sudo dd if=~/debian-live.iso of=/dev/sdX bs=4M status=progress conv=fsync
 ```
-Balena Etcher or any GUI that can write an image to a usb stick will also work. It uses common compression.
 
 Always test a new ISO in a VM (QEMU or VirtualBox) in both BIOS and UEFI modes before relying on it.
 
