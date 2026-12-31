@@ -1,7 +1,7 @@
 # Debian-LiveISO-Toolkit
-Build a bootable Debian 13 (trixie) live ISO from the system you are running right now. No GUI, one Bash script.
+Build a bootable Debian 13 (trixie) live ISO from the system you are running right now. No GUI or zenity GUI options.
 
-`makelive` is a simplified, GUI-free take on the idea behind Remastersys. It copies your installed system into a squashfs image, adds BIOS and UEFI boot loaders, and packs everything into a hybrid ISO that boots from a USB stick or a VM.
+`makelive` is a simplified take on the idea behind Remastersys. It copies your installed system into a squashfs image, adds BIOS and UEFI boot loaders, and packs everything into a hybrid ISO that boots from a USB stick or a VM.
 
 ## Features
 
@@ -19,6 +19,7 @@ Build a bootable Debian 13 (trixie) live ISO from the system you are running rig
 - Root access (`sudo`).
 - Free disk space in your home folder. A full backup needs roughly 2.2 times the space used on `/`.
 - Internet access during the build (to install build tools and, if enabled, Calamares).
+- Zenity and polkit if you use the GUI
 
 The script installs its own build dependencies: `rsync`, `squashfs-tools`, `xorriso`, `isolinux`, `syslinux-common`, GRUB tools, `mtools`, `dosfstools`, `live-boot`, `live-config` and a few more.
 
