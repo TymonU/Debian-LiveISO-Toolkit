@@ -5,7 +5,7 @@ Build a bootable Debian 13 (trixie) live ISO from the system you are running rig
 
 ## Features
 
-- Two modes: a scrubbed, shareable ISO (`dist`) or a full clone of your system (`backup`). (makelivetest has this full feature)
+- Two modes: a scrubbed, shareable ISO (`dist`) or a full clone of your system (`backup`). 
 - Boots on both BIOS (ISOLINUX) and UEFI (GRUB, 32-bit and 64-bit).
 - Creates a live user with autologin for LightDM, GDM3 or SDDM, with a configurable session such as XFCE.
 - Optional Calamares GUI installer, added to the live ISO only. Your host system is not changed.
