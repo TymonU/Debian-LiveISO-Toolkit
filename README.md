@@ -221,4 +221,8 @@ GPL 3.0 - Freely distributible. Do what you want.
 
 Written by Christopher Stonich. Inspired by Remastersys and the Debian Live project.
 
-Enjoy!
+## Plans
+
+- A second script using Zenity to provide a GUI
+- A live ISO creator for Alpine Linux
+
