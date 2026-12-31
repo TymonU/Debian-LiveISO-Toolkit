@@ -1,33 +1,36 @@
 #!/bin/bash
-# makelive - build a bootable live ISO (with optional Calamares installer) from the
-# running Debian 13 system. Run as root: sudo ./makelive
-
-# Ensure all these dependcies are installed
-apt-get update
-apt-get install -y rsync squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin grub-common mtools dosfstools live-boot live-config live-config-systemd initramfs-tools sudo user-setup
-
+# makelive - build a bootable live ISO from the running Debian 13 system.
+#   MODE=dist   : shareable ISO (scrubbed, live user, optional Calamares installer)
+#   MODE=backup : full clone (all users, /home, /root, passwords, wifi, keys)
+# Run as root: sudo ./makelive
 set -euo pipefail
 
 # ---------- Settings ----------
-HOSTNAME_LIVE=debian-live
-USERNAME_LIVE=debian-live     # lowercase only
-PASSWORD_LIVE=password        # password for the live user
+MODE=dist                     # dist | backup
+HOSTNAME_LIVE=debian-live     # dist only
+USERNAME_LIVE=user            # dist only, lowercase
+PASSWORD_LIVE=live            # dist only
+DISPLAY_MANAGER=lightdm       # dist only: lightdm | gdm3 | sddm
+SESSION=xfce                  # dist only: session name without .desktop
+INSTALL_CALAMARES=yes         # dist only: yes/no GUI installer on the live ISO
+ENABLE_ROOT=no                # dist only: yes/no restore root login after install
 ISONAME=debian-live
 LABEL=DEBLIVE
-DISPLAY_MANAGER=lightdm       # lightdm | gdm3 | sddm  (must be installed on this system)
-SESSION=xfce                  # session name without .desktop (xfce, plasma, gnome, ...)
-INSTALL_CALAMARES=yes         # yes/no: add the GUI installer to the live ISO only
-ENABLE_ROOT=no                # yes/no: restore root login (password = installer user's) after install
 # ------------------------------
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root"; exit 1; }
 
-case "$DISPLAY_MANAGER" in
-  lightdm|gdm3|sddm|kdm) ;;
-  *) echo "DISPLAY_MANAGER must be lightdm, gdm3, sddm or kdm"; exit 1 ;;
-esac
-if [ ! -f "/usr/share/xsessions/$SESSION.desktop" ] && [ ! -f "/usr/share/wayland-sessions/$SESSION.desktop" ]; then
-  echo "WARNING: no $SESSION.desktop found in xsessions or wayland-sessions"
+case "$MODE" in dist|backup) ;; *) echo "MODE must be dist or backup"; exit 1 ;; esac
+case "$DISPLAY_MANAGER" in lightdm|gdm3|sddm) ;; *) echo "DISPLAY_MANAGER must be lightdm, gdm3 or sddm"; exit 1 ;; esac
+
+if [ "$MODE" = dist ]; then
+  if [ ! -f "/usr/share/xsessions/$SESSION.desktop" ] && [ ! -f "/usr/share/wayland-sessions/$SESSION.desktop" ]; then
+    echo "WARNING: no $SESSION.desktop found in xsessions or wayland-sessions"
+  fi
+else
+  INSTALL_CALAMARES=no
+  echo ">> BACKUP mode: everything is copied, including /home, passwords, wifi and keys."
+  echo ">> Keep this ISO private. The Calamares installer is not added in this mode."
 fi
 
 REAL_USER=${SUDO_USER:-root}
@@ -35,48 +38,71 @@ USER_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
 WORK="$USER_HOME/LIVE_BOOT"
 OUTDIR="$USER_HOME"
 
+if [ "$MODE" = backup ]; then
+  used=$(df -B1 --output=used / | tail -n1 | tr -d ' ')
+  avail=$(df -B1 --output=avail "$USER_HOME" | tail -n1 | tr -d ' ')
+  if [ "$avail" -lt $((used * 22 / 10)) ]; then
+    echo "WARNING: free space in $USER_HOME looks low for a full backup (need roughly 2.2x used space on /)."
+  fi
+fi
+
+echo ">> Installing build dependencies"
+apt-get update
+apt-get install -y rsync squashfs-tools xorriso isolinux syslinux-common \
+    grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin grub-common mtools dosfstools \
+    live-boot live-config live-config-systemd initramfs-tools sudo user-setup
+
 rm -rf "$WORK"
 mkdir -p "$WORK"/{chroot,tmp} \
          "$WORK"/staging/{EFI/BOOT,boot/grub/x86_64-efi,isolinux,live}
 
-echo ">> Copying system"
-rsync -aAXH --info=progress2 / "$WORK/chroot" \
-  --exclude="/dev/*" --exclude="/proc/*" --exclude="/sys/*" --exclude="/tmp/*" \
-  --exclude="/run/*" --exclude="/mnt/*" --exclude="/media/*" --exclude="/lost+found" \
-  --exclude="/home/*" --exclude="/root/*" --exclude="/swapfile" --exclude="/swap.img" \
-  --exclude="$WORK" --exclude="/var/tmp/*" --exclude="/var/cache/apt/archives/*.deb" \
-  --exclude="/var/lib/apt/lists/*" --exclude="/var/log/*" \
-  --exclude="/etc/ssh/ssh_host_*" --exclude="/etc/machine-id" \
-  --exclude="/etc/fstab" --exclude="/etc/crypttab" --exclude="/etc/mtab" \
-  --exclude="/etc/NetworkManager/system-connections/*" \
-  --exclude="/etc/wpa_supplicant/*.conf" \
-  --exclude="/etc/wpa_supplicant/*.conf.d/*" \
-  --exclude="/var/lib/NetworkManager/*" \
-  --exclude="/var/lib/iwd/*" \
-  --exclude="/etc/ppp/*-secrets" \
-  --exclude="/var/backups/*" \
-  --exclude="/var/crash/*" \
-  --exclude="/var/mail/*" --exclude="/var/spool/*" \
-  --exclude="/var/lib/bluetooth/*" \
-  --exclude="/var/lib/samba/private/*" \
-  --exclude="/var/lib/systemd/coredump/*" \
-  --exclude="/var/lib/mysql/*" --exclude="/var/lib/postgresql/*" \
-  --exclude="/var/lib/docker/*" --exclude="/var/lib/containers/*" \
-  --exclude="/etc/ssl/private/*" --exclude="/etc/letsencrypt/*" \
-  --exclude="/etc/openvpn/*" --exclude="/etc/wireguard/*" \
-  --exclude="/etc/ipsec.secrets" --exclude="/etc/ipsec.d/private/*" \
-  --exclude="/etc/apt/auth.conf" --exclude="/etc/apt/auth.conf.d/*" \
-  --exclude="/etc/msmtprc" --exclude="/etc/ssmtp/*" \
-  --exclude="/etc/postfix/sasl_passwd*" \
-  --exclude="/etc/samba/smbpasswd" 
+# ---------- rsync exclude lists ----------
+BASE_EXCL=(
+  --exclude="/dev/*" --exclude="/proc/*" --exclude="/sys/*" --exclude="/tmp/*"
+  --exclude="/run/*" --exclude="/mnt/*" --exclude="/media/*" --exclude="/lost+found"
+  --exclude="/swapfile" --exclude="/swap.img"
+  --exclude="$WORK" --exclude="$OUTDIR/$ISONAME.iso"
+  --exclude="/var/cache/apt/archives/*.deb"
+  --exclude="/etc/fstab" --exclude="/etc/crypttab" --exclude="/etc/mtab"
+)
+DIST_EXCL=(
+  --exclude="/home/*" --exclude="/root/*" --exclude="/var/tmp/*"
+  --exclude="/var/lib/apt/lists/*" --exclude="/var/log/*"
+  --exclude="/etc/ssh/ssh_host_*" --exclude="/etc/machine-id"
+  --exclude="/etc/NetworkManager/system-connections/*"
+  --exclude="/etc/wpa_supplicant/*.conf" --exclude="/etc/wpa_supplicant/*.conf.d/*"
+  --exclude="/var/lib/NetworkManager/*" --exclude="/var/lib/iwd/*"
+  --exclude="/etc/ppp/*-secrets"
+  --exclude="/var/backups/*" --exclude="/var/crash/*"
+  --exclude="/var/mail/*" --exclude="/var/spool/*"
+  --exclude="/var/lib/bluetooth/*" --exclude="/var/lib/samba/private/*"
+  --exclude="/var/lib/systemd/coredump/*"
+  --exclude="/var/lib/mysql/*" --exclude="/var/lib/postgresql/*"
+  --exclude="/var/lib/docker/*" --exclude="/var/lib/containers/*"
+  --exclude="/etc/ssl/private/*" --exclude="/etc/letsencrypt/*"
+  --exclude="/etc/openvpn/*" --exclude="/etc/wireguard/*"
+  --exclude="/etc/ipsec.secrets" --exclude="/etc/ipsec.d/private/*"
+  --exclude="/etc/apt/auth.conf" --exclude="/etc/apt/auth.conf.d/*"
+  --exclude="/etc/msmtprc" --exclude="/etc/ssmtp/*"
+  --exclude="/etc/postfix/sasl_passwd*" --exclude="/etc/samba/smbpasswd"
+)
+
+echo ">> Copying system ($MODE)"
+if [ "$MODE" = dist ]; then
+  rsync -aAXH --info=progress2 / "$WORK/chroot" "${BASE_EXCL[@]}" "${DIST_EXCL[@]}"
+else
+  rsync -aAXH --info=progress2 / "$WORK/chroot" "${BASE_EXCL[@]}"
+fi
 
 mkdir -p "$WORK"/chroot/{dev,proc,sys,tmp,run,mnt,media,home,root}
-mkdir -p "$WORK/chroot/etc/NetworkManager/system-connections"
 chmod 1777 "$WORK/chroot/tmp"
 chmod 700 "$WORK/chroot/root"
-: > "$WORK/chroot/etc/machine-id"
 : > "$WORK/chroot/etc/fstab"
-echo "$HOSTNAME_LIVE" > "$WORK/chroot/etc/hostname"
+if [ "$MODE" = dist ]; then
+  mkdir -p "$WORK/chroot/etc/NetworkManager/system-connections"
+  : > "$WORK/chroot/etc/machine-id"
+  echo "$HOSTNAME_LIVE" > "$WORK/chroot/etc/hostname"
+fi
 
 cp --remove-destination /etc/resolv.conf "$WORK/chroot/etc/resolv.conf"
 
@@ -88,14 +114,21 @@ cleanup() {
 trap cleanup EXIT
 
 chroot "$WORK/chroot" /usr/bin/env \
+  MODE="$MODE" \
   LIVE_USER="$USERNAME_LIVE" \
   LIVE_PASS="$PASSWORD_LIVE" \
   LIVE_SESSION="$SESSION" \
   LIVE_DM="$DISPLAY_MANAGER" \
-  ENABLE_ROOT="$ENABLE_ROOT" \
   WITH_CALAMARES="$INSTALL_CALAMARES" \
+  ENABLE_ROOT="$ENABLE_ROOT" \
   /bin/bash -s <<'EOS'
 set -e
+export DEBIAN_FRONTEND=noninteractive
+
+if [ "$MODE" = "backup" ]; then
+  # Keep all existing users, passwords and settings; no live-config user/autologin handling
+  apt-get purge -y live-config live-config-systemd >/dev/null 2>&1 || true
+else
 
 # Remove host regular users copied from the build machine
 for u in $(awk -F: '$3>=1000 && $3<60000 {print $1}' /etc/passwd); do
@@ -115,7 +148,6 @@ passwd -l root >/dev/null 2>&1 || true
 echo "$LIVE_USER ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/99-live-user
 chmod 0440 /etc/sudoers.d/99-live-user
 
-# Default session hint (read by lightdm, kdm and others)
 printf '[Desktop]\nSession=%s\n' "$LIVE_SESSION" > "/home/$LIVE_USER/.dmrc"
 chown "$LIVE_USER:$LIVE_USER" "/home/$LIVE_USER/.dmrc"
 
@@ -138,7 +170,6 @@ EOF
     getent group nopasswdlogin >/dev/null || groupadd -r nopasswdlogin
     usermod -aG nopasswdlogin "$LIVE_USER" || true
     ;;
-
   gdm3)
     mkdir -p /etc/gdm3
     for f in /etc/gdm3/daemon.conf /etc/gdm3/custom.conf; do
@@ -155,7 +186,6 @@ XSession=$LIVE_SESSION
 SystemAccount=false
 EOF
     ;;
-
   sddm)
     mkdir -p /etc/sddm.conf.d
     rm -f /etc/sddm.conf.d/*autologin*.conf 2>/dev/null || true
@@ -171,9 +201,10 @@ esac
 
 # ---------- Calamares installer (live ISO only) ----------
 if [ "$WITH_CALAMARES" = "yes" ]; then
-  export DEBIAN_FRONTEND=noninteractive
   apt-get update
-  apt-get install -y calamares calamares-settings-debian grub-efi-amd64-bin grub-efi-amd64-signed shim-signed grub-pc-bin efibootmgr os-prober
+  apt-get install -y calamares calamares-settings-debian
+  apt-get install -y grub-efi-amd64-bin grub-efi-amd64-signed shim-signed \
+      grub-pc-bin efibootmgr os-prober
 
   mkdir -p /etc/calamares/modules
   cat > /etc/calamares/modules/removeuser.conf <<EOF
@@ -189,24 +220,17 @@ EOF
   fi
 fi
 
-# Recreate the default self-signed cert if ssl-cert is installed
-if command -v make-ssl-cert >/dev/null 2>&1; then
-  make-ssl-cert generate-default-snakeoil --force-overwrite || true
-fi
-
-# First-boot cleanup on the INSTALLED system (never runs in the live session)
+# ---------- First-boot cleanup on the INSTALLED system ----------
 cat > /usr/local/sbin/live-cleanup <<'EOF'
 #!/bin/bash
 U="__LIVE_USER__"
 
-# Only proceed if the installer created a different regular user
 other=$(awk -F: -v u="$U" '$3>=1000 && $3<60000 && $1!=u {print $1}' /etc/passwd | head -n1)
 [ -n "$other" ] || exit 0
 
 pkill -u "$U" 2>/dev/null || true
 userdel -rf "$U" 2>/dev/null || true
 
-# Optionally restore root login (same password as the installer-created user)
 if [ "__ENABLE_ROOT__" = "yes" ]; then
   hash=$(getent shadow "$other" | cut -d: -f2)
   case "$hash" in
@@ -217,7 +241,6 @@ if [ "__ENABLE_ROOT__" = "yes" ]; then
   done
 fi
 
-# Autologin and sudo leftovers (all display managers)
 rm -f /etc/sudoers.d/99-live-user
 rm -f /etc/lightdm/lightdm.conf.d/99-live-autologin.conf
 rm -f /etc/sddm.conf.d/99-live-autologin.conf
@@ -226,11 +249,9 @@ for f in /etc/gdm3/daemon.conf /etc/gdm3/custom.conf; do
   [ -f "$f" ] && sed -i -E '/^\s*(AutomaticLoginEnable|AutomaticLogin)\s*=/d' "$f"
 done
 
-# Remove the installer
 DEBIAN_FRONTEND=noninteractive apt-get purge -y calamares calamares-settings-debian || true
 rm -rf /etc/calamares
 
-# Remove this service
 systemctl disable live-cleanup.service 2>/dev/null || true
 rm -f /etc/systemd/system/live-cleanup.service /usr/local/sbin/live-cleanup
 exit 0
@@ -255,9 +276,16 @@ EOF
 systemctl enable live-cleanup.service || \
   ln -sf /etc/systemd/system/live-cleanup.service /etc/systemd/system/multi-user.target.wants/live-cleanup.service
 
+# Recreate the default self-signed cert if ssl-cert is installed
+if command -v make-ssl-cert >/dev/null 2>&1; then
+  make-ssl-cert generate-default-snakeoil --force-overwrite || true
+fi
+
 # Scrub saved network credentials
 rm -f /etc/NetworkManager/system-connections/* 2>/dev/null || true
 rm -rf /var/lib/NetworkManager/* /var/lib/iwd/* 2>/dev/null || true
+
+fi   # end dist-only section
 
 update-initramfs -u -k all
 apt-get clean
@@ -272,7 +300,11 @@ INITRD=$(ls -1 "$WORK"/chroot/boot/initrd.img-* | sort -V | tail -n1)
 cp "$KERNEL" "$WORK/staging/live/vmlinuz"
 cp "$INITRD" "$WORK/staging/live/initrd"
 
-PARAMS="boot=live components quiet splash username=$USERNAME_LIVE hostname=$HOSTNAME_LIVE"
+if [ "$MODE" = dist ]; then
+  PARAMS="boot=live components quiet splash username=$USERNAME_LIVE hostname=$HOSTNAME_LIVE"
+else
+  PARAMS="boot=live quiet splash"
+fi
 
 echo ">> Writing boot configs"
 cat > "$WORK/staging/isolinux/isolinux.cfg" <<EOF
@@ -363,7 +395,12 @@ xorriso -as mkisofs -iso-level 3 -o "$WORK/$ISONAME.iso" \
   "$WORK/staging"
 
 mv "$WORK/$ISONAME.iso" "$OUTDIR/$ISONAME.iso"
-chmod 644 "$OUTDIR/$ISONAME.iso"
+if [ "$MODE" = backup ]; then chmod 600 "$OUTDIR/$ISONAME.iso"; else chmod 644 "$OUTDIR/$ISONAME.iso"; fi
 [ -n "${SUDO_USER:-}" ] && chown "$SUDO_USER": "$OUTDIR/$ISONAME.iso"
 rm -rf "$WORK"
-echo "Done: $OUTDIR/$ISONAME.iso  (login: $USERNAME_LIVE / $PASSWORD_LIVE)"
+
+if [ "$MODE" = dist ]; then
+  echo "Done: $OUTDIR/$ISONAME.iso  (login: $USERNAME_LIVE / $PASSWORD_LIVE). Enjoy!"
+else
+  echo "Done: $OUTDIR/$ISONAME.iso  (BACKUP: log in with your normal user and password; keep private). Enjoy!"
+fi
